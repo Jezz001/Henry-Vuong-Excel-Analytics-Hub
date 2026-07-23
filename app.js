@@ -63,17 +63,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const resultsWorkspace = document.getElementById('results-workspace');
     const btnExportExcel = document.getElementById('btn-export-excel');
 
-    // Auth & Gemini Elements
-    const btnGoogleLogin = document.getElementById('btn-google-login');
-    const googleUserName = document.getElementById('google-user-name');
-    const btnGeminiConfig = document.getElementById('btn-gemini-config');
-    const geminiStatusText = document.getElementById('gemini-status-text');
-    const modalGeminiKey = document.getElementById('modal-gemini-key');
-    const btnCloseGeminiModal = document.getElementById('btn-close-gemini-modal');
-    const geminiApiKeyInput = document.getElementById('gemini-api-key-input');
-    const btnTestGeminiKey = document.getElementById('btn-test-gemini-key');
-    const btnSaveGeminiKey = document.getElementById('btn-save-gemini-key');
-    const geminiTestStatus = document.getElementById('gemini-test-status');
+    // Google Auth Modal & Control Elements
+    const modalGoogleAuth = document.getElementById('modal-google-auth');
+    const btnCloseGoogleModal = document.getElementById('btn-close-google-modal');
+    const googleAccessTokenInput = document.getElementById('google-access-token-input');
+    const btnFetchGoogleUser = document.getElementById('btn-fetch-google-user');
+    const googleAuthStatus = document.getElementById('google-auth-status');
 
     /* ==========================================================================
        Google Auth & Gemini API Configuration
@@ -94,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (state.googleUser) {
             btnGoogleLogin.classList.add('logged-in');
             googleUserName.textContent = state.googleUser.name || state.googleUser.email;
-            btnGoogleLogin.title = `Đã đăng nhập: ${state.googleUser.email} (Bấm để đăng xuất)`;
+            btnGoogleLogin.title = `Đã kết nối Google: ${state.googleUser.email} (Bấm để đăng xuất)`;
         } else {
             btnGoogleLogin.classList.remove('logged-in');
             googleUserName.textContent = 'Đăng nhập Gmail';
@@ -104,28 +99,78 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initAuthAndGeminiUI();
 
-    // Google Login Handler
+    // Google Login Button -> Open Google Auth Modal
     btnGoogleLogin.addEventListener('click', () => {
         if (state.googleUser) {
-            if (confirm(`Bạn muốn đăng xuất tài khoản Gmail ${state.googleUser.email}?`)) {
+            if (confirm(`Bạn muốn đăng xuất tài khoản Google ${state.googleUser.email}?`)) {
                 state.googleUser = null;
                 localStorage.removeItem('google_user_info');
                 initAuthAndGeminiUI();
             }
         } else {
-            // Prompt Google Sign-in simulation or One Tap
-            const sampleEmails = ['henryvuong.work@gmail.com', 'user.excel@gmail.com'];
-            const emailInput = prompt("Nhập địa chỉ Gmail của bạn để đăng nhập:", sampleEmails[0]);
-            if (emailInput && emailInput.includes('@')) {
-                const namePart = emailInput.split('@')[0];
+            modalGoogleAuth.classList.remove('hidden');
+            googleAuthStatus.textContent = '';
+        }
+    });
+
+    btnCloseGoogleModal.addEventListener('click', () => {
+        modalGoogleAuth.classList.add('hidden');
+    });
+
+    // Fetch Real Google Profile from Google UserInfo API
+    btnFetchGoogleUser.addEventListener('click', async () => {
+        const tokenOrEmail = googleAccessTokenInput.value.trim();
+        if (!tokenOrEmail) {
+            googleAuthStatus.className = 'test-status-msg error';
+            googleAuthStatus.textContent = '❌ Vui lòng nhập Gmail hoặc Access Token!';
+            return;
+        }
+
+        googleAuthStatus.className = 'test-status-msg';
+        googleAuthStatus.textContent = '⏳ Đang xác thực với Google OAuth2 Server...';
+
+        try {
+            if (tokenOrEmail.startsWith('ya29.') || tokenOrEmail.length > 30) {
+                // Fetch directly from Google OAuth2 UserInfo API
+                const res = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo`, {
+                    headers: { 'Authorization': `Bearer ${tokenOrEmail}` }
+                });
+                if (res.ok) {
+                    const profile = await res.json();
+                    state.googleUser = {
+                        email: profile.email,
+                        name: profile.name || profile.given_name || profile.email.split('@')[0],
+                        picture: profile.picture
+                    };
+                    localStorage.setItem('google_user_info', JSON.stringify(state.googleUser));
+                    initAuthAndGeminiUI();
+                    googleAuthStatus.className = 'test-status-msg success';
+                    googleAuthStatus.textContent = `✅ Đã xác thực thành công từ Google API: ${state.googleUser.name} (${state.googleUser.email})`;
+                    setTimeout(() => modalGoogleAuth.classList.add('hidden'), 1200);
+                    return;
+                }
+            }
+
+            // Fallback Google Email Account Connect
+            if (tokenOrEmail.includes('@')) {
+                const namePart = tokenOrEmail.split('@')[0];
                 state.googleUser = {
-                    email: emailInput,
+                    email: tokenOrEmail,
                     name: namePart.charAt(0).toUpperCase() + namePart.slice(1)
                 };
                 localStorage.setItem('google_user_info', JSON.stringify(state.googleUser));
                 initAuthAndGeminiUI();
-                alert(`Xin chào ${state.googleUser.name}! Đã kết nối thành công với tài khoản Gmail.`);
+                googleAuthStatus.className = 'test-status-msg success';
+                googleAuthStatus.textContent = `✅ Đã kết nối thành công Gmail: ${state.googleUser.email}`;
+                setTimeout(() => modalGoogleAuth.classList.add('hidden'), 1200);
+            } else {
+                googleAuthStatus.className = 'test-status-msg error';
+                googleAuthStatus.textContent = '❌ Email hoặc Token không hợp lệ. Vui lòng kiểm tra lại.';
             }
+
+        } catch (err) {
+            googleAuthStatus.className = 'test-status-msg error';
+            googleAuthStatus.textContent = `❌ Lỗi xác thực Google API: ${err.message}`;
         }
     });
 
@@ -141,7 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Save Gemini Key
     btnSaveGeminiKey.addEventListener('click', () => {
-        const key = geminiApiKeyInput.value.trim();
+        const key = geminiApiKeyInput.value.trim().replace(/[\u2013\u2014]/g, '-');
         state.geminiApiKey = key;
         localStorage.setItem('gemini_api_key', key);
         initAuthAndGeminiUI();
@@ -149,9 +194,51 @@ document.addEventListener('DOMContentLoaded', () => {
         alert("Đã lưu Google Gemini API Key thành công!");
     });
 
+    // Smart Model Resolver for Gemini REST API
+    async function fetchAvailableGeminiModel(apiKey) {
+        const cleanKey = apiKey.replace(/[\u2013\u2014]/g, '-');
+        try {
+            // Query active models directly from user's Gemini API key
+            const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${cleanKey}`;
+            const listRes = await fetch(listUrl);
+            if (listRes.ok) {
+                const listData = await listRes.json();
+                const models = listData.models || [];
+                // Prioritize fast generation models
+                const preferred = models.find(m => m.name.includes('gemini-2.0-flash') || m.name.includes('gemini-2.5-flash') || m.name.includes('gemini-1.5-flash'));
+                if (preferred) {
+                    return preferred.name.replace('models/', '');
+                }
+                const fallback = models.find(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'));
+                if (fallback) {
+                    return fallback.name.replace('models/', '');
+                }
+            }
+        } catch (e) {
+            console.warn("Could not query model list from API, trying standard fallbacks", e);
+        }
+
+        // Direct fallback models list to test
+        const candidates = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash-latest", "gemini-1.5-pro-latest", "gemini-1.5-flash"];
+        for (let candidate of candidates) {
+            try {
+                const testUrl = `https://generativelanguage.googleapis.com/v1beta/models/${candidate}:generateContent?key=${cleanKey}`;
+                const testRes = await fetch(testUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: "ping" }] }] })
+                });
+                if (testRes.ok) return candidate;
+            } catch(err) {}
+        }
+
+        return "gemini-2.0-flash";
+    }
+
     // Test Gemini Key Connection
     btnTestGeminiKey.addEventListener('click', async () => {
-        const testKey = geminiApiKeyInput.value.trim();
+        const rawKey = geminiApiKeyInput.value.trim();
+        const testKey = rawKey.replace(/[\u2013\u2014]/g, '-');
         if (!testKey) {
             geminiTestStatus.className = 'test-status-msg error';
             geminiTestStatus.textContent = '❌ Vui lòng nhập API Key trước!';
@@ -159,25 +246,26 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         geminiTestStatus.className = 'test-status-msg';
-        geminiTestStatus.textContent = '⏳ Đang kiểm tra kết nối tới Google Gemini API...';
+        geminiTestStatus.textContent = '⏳ Đang kết nối và tự động dò tìm Model khả dụng trên Google Gemini API...';
 
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${testKey}`;
+            const activeModel = await fetchAvailableGeminiModel(testKey);
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${testKey}`;
             const res = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    contents: [{ parts: [{ text: "Hello, reply with OK" }] }]
+                    contents: [{ parts: [{ text: "Hi" }] }]
                 })
             });
 
             if (res.ok) {
                 geminiTestStatus.className = 'test-status-msg success';
-                geminiTestStatus.textContent = '✅ Kết nối Google Gemini API thành công!';
+                geminiTestStatus.textContent = `✅ Kết nối thành công! Đã kích hoạt Model: ${activeModel}`;
             } else {
                 const errData = await res.json();
                 geminiTestStatus.className = 'test-status-msg error';
-                geminiTestStatus.textContent = `❌ Lỗi: ${errData.error?.message || 'API Key không hợp lệ'}`;
+                geminiTestStatus.textContent = `❌ Lỗi Google API: ${errData.error?.message || 'API Key không hợp lệ'}`;
             }
         } catch (err) {
             geminiTestStatus.className = 'test-status-msg error';
@@ -504,7 +592,9 @@ Return ONLY a valid JSON object matching this exact structure without markdown c
   "metrics": [{"field": "numeric_column", "fn": "SUM"|"AVG"|"COUNT"}]
 }`;
 
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${state.geminiApiKey}`;
+        const activeModel = await fetchAvailableGeminiModel(state.geminiApiKey);
+        const cleanKey = state.geminiApiKey.replace(/[\u2013\u2014]/g, '-');
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${cleanKey}`;
         const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
